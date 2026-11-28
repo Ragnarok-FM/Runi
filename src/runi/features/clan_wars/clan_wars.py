@@ -483,7 +483,13 @@ class ClanWars(commands.Cog):
         })
 
         try:
-            result = await forum_channel.create_thread(name=thread_name, embed=placeholder_embed, view=PanelView(self.bot))
+            result = await forum_channel.create_thread(
+                name=thread_name,
+                content=f"<@&{clan['role_id']}>",
+                embed=placeholder_embed,
+                view=PanelView(self.bot),
+                allowed_mentions=discord.AllowedMentions(roles=True, users=False, everyone=False),
+            )
         except discord.HTTPException as exc:
             log.error(f"Failed to create new thread for clan '{name}': {exc}")
             return outcome.fail(f"Discord refused to create the thread ({exc}). Usually a missing permission (Create Posts / Manage Threads) in the Forum channel.")
