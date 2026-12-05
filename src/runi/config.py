@@ -39,6 +39,11 @@ DAILY_STREAK_BONUS: int = 50
 # Maximum streak that can be accumulated (caps the bonus)
 DAILY_STREAK_MAX: int = 30
 
+# ── Economy – Server Boost Rewards ─────────────────────────────────────────────
+
+# Monthly reward for each member actively boosting the server
+BOOST_REWARD_RUNES: int = 15000
+
 # ── Economy – /dice ───────────────────────────────────────────────────────────
 # Pause between each reveal step of the /dice animation (seconds).
 # The roll goes: both rolling → your dice shown → Runi's dice shown + result.
@@ -48,7 +53,7 @@ DICE_ROLL_DELAY_SECONDS: float = 1.0
  
 from datetime import time as _time
 from zoneinfo import ZoneInfo
- 
+
 # Weekly war cycle. The war runs Tuesday–Sunday and each in-game day resets at
 # 02:00 local time, so the last war day ends at 02:00 Monday. The turnover
 # (post final report, reset resources, open a new forum thread) runs one minute
