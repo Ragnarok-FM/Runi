@@ -123,8 +123,7 @@ async def main():
     client = RuniClient(guild_ids)
     try:
         await client.start(token.strip())
-    except KeyboardInterrupt:
-        log.info("Shutting down bot...")
+    finally:
         await client.close()
 
 def run():
