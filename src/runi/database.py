@@ -68,21 +68,27 @@ class Database:
             """)
 
             # Clan Wars: registered clans within a guild (name + the Discord role
-            # that identifies membership in that clan, plus an optional forum
-            # channel where a new thread is created each weekly war cycle)
+            # that identifies membership in that clan, plus optional points and
+            # excused forum channels)
             await db.execute("""
                 CREATE TABLE IF NOT EXISTS clan_war_clans (
                     clan_id           INTEGER PRIMARY KEY AUTOINCREMENT,
                     guild_id          INTEGER NOT NULL,
                     name              TEXT    NOT NULL,
                     role_id           INTEGER NOT NULL UNIQUE,
-                    forum_channel_id  INTEGER
+                    forum_channel_id  INTEGER,
+                    excused_channel_id INTEGER
                 )
             """)
             # Migration: add forum_channel_id to an already-existing clan_war_clans
             # table from before this column existed.
             try:
                 await db.execute("ALTER TABLE clan_war_clans ADD COLUMN forum_channel_id INTEGER")
+            except aiosqlite.OperationalError:
+                pass  # column already exists
+
+            try:
+                await db.execute("ALTER TABLE clan_war_clans ADD COLUMN excused_channel_id INTEGER")
             except aiosqlite.OperationalError:
                 pass  # column already exists
 
@@ -906,26 +912,35 @@ class Database:
                 return row[0], was_new
 
     async def get_clan(self, clan_id: int) -> dict | None:
-        """Returns {"clan_id", "guild_id", "name", "role_id", "forum_channel_id"} for one clan, or None."""
+        """Returns one clan's registration and channel settings, or None."""
         async with aiosqlite.connect(self.path) as db:
             async with db.execute(
-                "SELECT clan_id, guild_id, name, role_id, forum_channel_id FROM clan_war_clans WHERE clan_id = ?",
+                "SELECT clan_id, guild_id, name, role_id, forum_channel_id, excused_channel_id FROM clan_war_clans WHERE clan_id = ?",
                 (clan_id,),
             ) as cur:
                 row = await cur.fetchone()
                 if not row:
                     return None
-                return {"clan_id": row[0], "guild_id": row[1], "name": row[2], "role_id": row[3], "forum_channel_id": row[4]}
+                return {"clan_id": row[0], "guild_id": row[1], "name": row[2], "role_id": row[3], "forum_channel_id": row[4], "excused_channel_id": row[5]}
 
     async def get_clans(self, guild_id: int) -> list[dict]:
-        """Returns every registered clan for a guild as [{"clan_id", "name", "role_id", "forum_channel_id"}, ...]."""
+        """Returns every registered clan for a guild, including its channel settings."""
         async with aiosqlite.connect(self.path) as db:
             async with db.execute(
-                "SELECT clan_id, name, role_id, forum_channel_id FROM clan_war_clans WHERE guild_id = ?",
+                "SELECT clan_id, name, role_id, forum_channel_id, excused_channel_id FROM clan_war_clans WHERE guild_id = ?",
                 (guild_id,),
             ) as cur:
                 rows = await cur.fetchall()
-        return [{"clan_id": r[0], "name": r[1], "role_id": r[2], "forum_channel_id": r[3]} for r in rows]
+        return [{"clan_id": r[0], "name": r[1], "role_id": r[2], "forum_channel_id": r[3], "excused_channel_id": r[4]} for r in rows]
+
+    async def set_excused_channel(self, clan_id: int, channel_id: int) -> None:
+        """Set the channel where a clan's excuse submissions are posted."""
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                "UPDATE clan_war_clans SET excused_channel_id = ? WHERE clan_id = ?",
+                (channel_id, clan_id),
+            )
+            await db.commit()
 
     # ── Clan Wars: Resource Tracking ──────────────────────────────────────────
 
