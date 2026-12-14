@@ -569,7 +569,7 @@ class ClanWars(commands.Cog):
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     # ── /resourcepanel setup (admin) ─────────────────────────────────────────
-    resourcepanel = app_commands.Group(name="resourcepanel", description="Manage the Clan Wars panel.")
+    resourcepanel = app_commands.Group(name="resourcepanel", description="Manage the Clan Wars panel.", default_permissions=discord.Permissions(administrator=True))
 
     @resourcepanel.command(name="setup", description="[Admin] Post a clan's live Clan Wars panel in this channel.")
     @app_commands.describe(clan="Which registered clan this panel is for.")
