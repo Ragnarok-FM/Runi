@@ -229,6 +229,9 @@ class Database:
             )
             await db.commit()
 
+        return {"leveled_up": leveled_up, "new_level": new_level}
+
+
     async def create_clan_war_excuse(self, guild_id: int, clan_id: int, user_id: int, start_date: str, end_date: str, thread_id: int) -> None:
         async with aiosqlite.connect(self.path) as db:
             await db.execute(
@@ -278,8 +281,6 @@ class Database:
             ) as cur:
                 rows = await cur.fetchall()
         return {row[0] for row in rows}
-
-        return {"leveled_up": leveled_up, "new_level": new_level}
 
     async def get_user(self, user_id: int, guild_id: int) -> dict:
         async with aiosqlite.connect(self.path) as db:
