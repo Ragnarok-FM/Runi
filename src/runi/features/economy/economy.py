@@ -1,10 +1,11 @@
 import asyncio
 import random
+from datetime import datetime, UTC, time as datetime_time
 from typing import Optional, TYPE_CHECKING
 
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
 
 from runi.config import (
     WORK_COOLDOWN_SECONDS,
@@ -13,6 +14,7 @@ from runi.config import (
     DAILY_STREAK_MAX,
     DICE_ROLL_DELAY_SECONDS,
 )
+from runi.utils import log
 
 if TYPE_CHECKING:
     from runi.main import RuniClient
@@ -132,10 +134,74 @@ async def bet_autocomplete(interaction: discord.Interaction, current: str) -> li
 class Economy(commands.Cog):
     def __init__(self, bot: 'RuniClient'):
         self.bot = bot
+        self.daily_reminder.start()
+
+    def cog_unload(self):
+        self.daily_reminder.cancel()
 
     @property
     def db(self):
         return self.bot.cogs  # accessed via bot reference below
+
+    @app_commands.command(name="dailyreminder", description="[Admin] Configure the daily reward reminder role and channel.")
+    @app_commands.guild_only()
+    @app_commands.describe(role="Role to ping when /daily resets.", channel="Channel where the reminder should be posted.")
+    @app_commands.default_permissions(administrator=True)
+    async def dailyreminder(
+        self,
+        interaction: discord.Interaction,
+        role: discord.Role | None = None,
+        channel: discord.TextChannel | None = None,
+    ):
+        if role is None and channel is None:
+            await self.bot.db.clear_daily_reminder(interaction.guild_id)
+            await interaction.response.send_message("Daily reminders disabled.", ephemeral=True, delete_after=5)
+            return
+
+        if role is None or channel is None:
+            await interaction.response.send_message(
+                "Provide both a role and channel, or omit both to disable reminders.",
+                ephemeral=True,
+                delete_after=5,
+            )
+            return
+
+        await self.bot.db.set_daily_reminder(interaction.guild_id, role.id, channel.id)
+        await interaction.response.send_message(
+            f"Daily reminders will ping {role.mention} in {channel.mention} at the UTC daily reset.",
+            ephemeral=True,
+            delete_after=5,
+        )
+
+    @tasks.loop(time=datetime_time(hour=0, minute=0, tzinfo=UTC))
+    async def daily_reminder(self):
+        for guild_id in self.bot.guild_ids:
+            try:
+                reminder = await self.bot.db.get_daily_reminder(guild_id)
+            except Exception as exc:
+                log.error(f"Failed to load daily reminder for guild {guild_id}: {exc}")
+                continue
+
+            if reminder is None:
+                continue
+
+            guild = self.bot.get_guild(guild_id)
+            if guild is None:
+                continue
+
+            role = guild.get_role(reminder["role_id"])
+            channel = guild.get_channel(reminder["channel_id"])
+            if role is None or not isinstance(channel, discord.TextChannel):
+                continue
+
+            try:
+                await channel.send(f"{role.mention} Your daily Runes reward is ready to claim with `/daily`!", allowed_mentions=discord.AllowedMentions(roles=[role]))
+            except discord.HTTPException as exc:
+                log.error(f"Failed to send daily reminder for guild {guild_id}: {exc}")
+
+    @daily_reminder.before_loop
+    async def before_daily_reminder(self):
+        await self.bot.wait_until_ready()
 
     # ── /work ──────────────────────────────────────────────────────────────────
     @commands.guild_only()

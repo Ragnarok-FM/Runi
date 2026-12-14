@@ -29,6 +29,13 @@ class Database:
                 )
             """)
             await db.execute("""
+                CREATE TABLE IF NOT EXISTS daily_reminders (
+                    guild_id   INTEGER PRIMARY KEY,
+                    role_id    INTEGER NOT NULL,
+                    channel_id INTEGER NOT NULL
+                )
+            """)
+            await db.execute("""
                 CREATE TABLE IF NOT EXISTS clan_war_excuses (
                     excuse_id       INTEGER PRIMARY KEY AUTOINCREMENT,
                     guild_id        INTEGER NOT NULL,
@@ -388,6 +395,32 @@ class Database:
             "balance": new_balance,
             "streak": new_streak,
         }
+
+    async def set_daily_reminder(self, guild_id: int, role_id: int, channel_id: int) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                """INSERT INTO daily_reminders (guild_id, role_id, channel_id)
+                   VALUES (?, ?, ?)
+                   ON CONFLICT (guild_id) DO UPDATE SET role_id = excluded.role_id, channel_id = excluded.channel_id""",
+                (guild_id, role_id, channel_id),
+            )
+            await db.commit()
+
+    async def get_daily_reminder(self, guild_id: int) -> dict | None:
+        async with aiosqlite.connect(self.path) as db:
+            async with db.execute(
+                "SELECT role_id, channel_id FROM daily_reminders WHERE guild_id = ?",
+                (guild_id,),
+            ) as cur:
+                row = await cur.fetchone()
+        if row is None:
+            return None
+        return {"role_id": row[0], "channel_id": row[1]}
+
+    async def clear_daily_reminder(self, guild_id: int) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute("DELETE FROM daily_reminders WHERE guild_id = ?", (guild_id,))
+            await db.commit()
 
     async def get_balance(self, user_id: int, guild_id: int) -> int:
         user = await self.get_user(user_id, guild_id)
