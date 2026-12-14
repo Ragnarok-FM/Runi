@@ -462,6 +462,69 @@ class Database:
             await db.commit()
 
 
+    async def get_user_gambling_totals(self, guild_id: int, user_id: int) -> dict:
+        async with aiosqlite.connect(self.path) as db:
+            async with db.execute(
+                """SELECT
+                       COALESCE(SUM(CASE WHEN won = 1 THEN amount ELSE 0 END), 0),
+                       COALESCE(SUM(CASE WHEN won = 0 THEN amount ELSE 0 END), 0)
+                   FROM gambling_records
+                   WHERE guild_id = ? AND user_id = ?""",
+                (guild_id, user_id),
+            ) as cur:
+                total_won, total_lost = await cur.fetchone()
+
+            async with db.execute(
+                """SELECT game,
+                          SUM(CASE WHEN won = 1 THEN amount ELSE 0 END),
+                          SUM(CASE WHEN won = 0 THEN amount ELSE 0 END)
+                   FROM gambling_records
+                   WHERE guild_id = ? AND user_id = ?
+                   GROUP BY game
+                   ORDER BY game""",
+                (guild_id, user_id),
+            ) as cur:
+                game_rows = await cur.fetchall()
+
+        return {
+            "total_won": total_won,
+            "total_lost": total_lost,
+            "net": total_won - total_lost,
+            "games": [
+                {"game": row[0], "net": row[1] - row[2]}
+                for row in game_rows
+            ],
+        }
+
+
+    async def get_gambling_net_leaderboard(self, guild_id: int, game: str | None = None, highest_net: bool = True, limit: int = 10) -> list[dict]:
+        filters = "guild_id = ?"
+        params = [guild_id]
+        if game is not None:
+            filters += " AND game = ?"
+            params.append(game)
+
+        sort_direction = "DESC" if highest_net else "ASC"
+        net_filter = "> 0" if highest_net else "< 0"
+        query = f"""SELECT user_id, display_name,
+                          SUM(CASE WHEN won = 1 THEN amount ELSE -amount END) AS net
+                   FROM gambling_records
+                   WHERE {filters}
+                   GROUP BY user_id
+                   HAVING net {net_filter}
+                   ORDER BY net {sort_direction}, user_id ASC
+                   LIMIT ?"""
+        params.append(limit)
+
+        async with aiosqlite.connect(self.path) as db:
+            async with db.execute(query, params) as cur:
+                rows = await cur.fetchall()
+        return [
+            {"user_id": row[0], "display_name": row[1], "net": row[2]}
+            for row in rows
+        ]
+
+
     async def get_gambling_records(self, guild_id: int, won: bool, game: str | None = None, limit: int = 10) -> list[dict]:
         filters = "guild_id = ? AND won = ?"
         params = [guild_id, int(won)]

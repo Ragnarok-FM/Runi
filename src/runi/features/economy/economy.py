@@ -558,9 +558,14 @@ class Economy(commands.Cog):
 
     @commands.guild_only()
     @commands.hybrid_command(name="highroller", description="View the biggest gambling wins or losses.")
-    @app_commands.describe(type="View biggest wins or biggest losses.", game="Filter by game (leave blank to show all games).")
+    @app_commands.describe(type="View biggest wins, losses, net profit, or net loss.", game="Filter by game (leave blank to show all games).")
     @app_commands.choices(
-        type=[app_commands.Choice(name="Wins", value="wins"), app_commands.Choice(name="Losses", value="losses")],
+        type=[
+            app_commands.Choice(name="Wins", value="wins"),
+            app_commands.Choice(name="Losses", value="losses"),
+            app_commands.Choice(name="Net Profit", value="net_profit"),
+            app_commands.Choice(name="Net Loss", value="net_loss"),
+        ],
         game=[app_commands.Choice(name="Coinflip", value="coinflip"), app_commands.Choice(name="Slots", value="slots"), app_commands.Choice(name="Dice", value="dice")]
     )
     async def highroller(self, ctx: commands.Context, type: app_commands.Choice[str], game: Optional[app_commands.Choice[str]] = None):
@@ -569,46 +574,99 @@ class Economy(commands.Cog):
         guild = ctx.guild
         assert guild is not None
 
-        rows = await self.bot.db.get_gambling_records(guild.id, won=(type.value == "wins"), game=game.value if game else None)
         content = []
         medals = [":Runi_Gold:", ":Runi_Silver:", ":Runi_Bronze:"]
 
-        for i, row in enumerate(rows):
-            member = guild.get_member(row["user_id"])
-            name = (member.display_name if member else row["display_name"])
-            place = medals[i] if i < 3 else f"`{i + 1}.`"
-            rank_span = ""
-            if row["additional_ranks"]:
-                ranges = []
-                range_start = range_end = row["additional_ranks"][0]
-                for rank in row["additional_ranks"][1:]:
-                    if rank == range_end + 1:
-                        range_end = rank
-                        continue
-                    ranges.append(f"#{range_start}" if range_start == range_end else f"#{range_start}–{range_end}")
-                    range_start = range_end = rank
-                ranges.append(f"#{range_start}" if range_start == range_end else f"#{range_start}–{range_end}")
-                rank_span = f"🔥 **{', '.join(ranges)}**\n"
-
-            game_line = ""
-            if not game:
-                game_line = f"🎮 **{row['game'].capitalize()}**\n"
-
-            content.append(
-                f"{place} **{name}**\n"
-                f":Runes: **{row['amount']:,}**\n"
-                f"{rank_span}"
-                f"{game_line}"
-                f"[Jump to Game]({row['message_url']})"
+        if type.value in ("net_profit", "net_loss"):
+            rows = await self.bot.db.get_gambling_net_leaderboard(
+                guild.id,
+                game=game.value if game else None,
+                highest_net=type.value == "net_profit",
             )
+            for i, row in enumerate(rows):
+                member = guild.get_member(row["user_id"])
+                name = member.display_name if member else row["display_name"]
+                place = medals[i] if i < 3 else f"`{i + 1}.`"
+                net = row["net"]
+                content.append(f"{place} **{name}**\n:Runes: **{abs(net):,}** {'profit' if net >= 0 else 'loss'}")
+        else:
+            rows = await self.bot.db.get_gambling_records(
+                guild.id,
+                won=type.value == "wins",
+                game=game.value if game else None,
+            )
+            for i, row in enumerate(rows):
+                member = guild.get_member(row["user_id"])
+                name = member.display_name if member else row["display_name"]
+                place = medals[i] if i < 3 else f"`{i + 1}.`"
+                rank_span = ""
+                if row["additional_ranks"]:
+                    ranges = []
+                    range_start = range_end = row["additional_ranks"][0]
+                    for rank in row["additional_ranks"][1:]:
+                        if rank == range_end + 1:
+                            range_end = rank
+                            continue
+                        ranges.append(f"#{range_start}" if range_start == range_end else f"#{range_start}–{range_end}")
+                        range_start = range_end = rank
+                    ranges.append(f"#{range_start}" if range_start == range_end else f"#{range_start}–{range_end}")
+                    rank_span = f"🔥 **{', '.join(ranges)}**\n"
+
+                game_line = f"🎮 **{row['game'].capitalize()}**\n" if not game else ""
+                content.append(
+                    f"{place} **{name}**\n"
+                    f":Runes: **{row['amount']:,}**\n"
+                    f"{rank_span}"
+                    f"{game_line}"
+                    f"[Jump to Game]({row['message_url']})"
+                )
 
         title_suffix = f" — {game.name}" if game else ""
-        title_type = "Fortune" if type.value == "wins" else "Misfortune"
+        title_type = {
+            "wins": "Fortune",
+            "losses": "Misfortune",
+            "net_profit": "Greater Fortune",
+            "net_loss": "Greater Misfortune",
+        }[type.value]
+        if type.value in ("net_profit", "net_loss"):
+            result_type = "profit" if type.value == "net_profit" else "loss"
+            opposite_result = "loss" if type.value == "net_profit" else "profit"
+            footer = f"Only users with a net {result_type} are included. Users with a net {opposite_result} are excluded."
+        else:
+            footer = "Other results by the same user that would be in the top 10 are marked with 🔥."
         embed = self.bot.embed_renderer.render("highroller", {
             "type": f"{title_type}{title_suffix}",
-            "content": "\n\n".join(content) if content else "No records yet."
+            "content": "\n\n".join(content) if content else "No records yet.",
+            "footer": footer,
         })
 
+        await ctx.send(embed=embed)
+
+    @commands.guild_only()
+    @commands.hybrid_command(name="gamblingtotals", description="View a member's all-time gambling totals.")
+    @app_commands.describe(member="The member to check (leave blank for yourself).")
+    async def gamblingtotals(self, ctx: commands.Context, member: Optional[discord.Member] = None):
+        guild = ctx.guild
+        assert guild is not None
+
+        target = member or ctx.author
+        totals = await self.bot.db.get_user_gambling_totals(guild.id, target.id)
+        net = totals["net"]
+        net_label = "Net Profit" if net > 0 else "Net Loss" if net < 0 else "Break-even"
+        game_breakdown = "\n".join(
+            f"**{game['game'].capitalize()}** — :Runes: {abs(game['net']):,} "
+            f"{'profit' if game['net'] > 0 else 'loss' if game['net'] < 0 else 'break-even'}"
+            for game in totals["games"]
+        ) or "No games played."
+
+        embed = self.bot.embed_renderer.render("gambling_totals", {
+            "member": target.display_name,
+            "total_won": totals["total_won"],
+            "total_lost": totals["total_lost"],
+            "net_label": net_label,
+            "net": abs(net),
+            "fields": [("By Game", game_breakdown, False)],
+        })
         await ctx.send(embed=embed)
 
     # ── /give ──────────────────────────────────────────────────────────────────

@@ -115,7 +115,18 @@ EMBEDS = {
         "title": "Hall of {type}",
         "description": "{content}",
         "color": "gold",
-        "footer": "Runi • Economy | Other results by the same user that would be in the top 10 are marked with 🔥."
+        "footer": "Runi • Economy | {footer}"
+    },
+
+    "gambling_totals": {
+        "title": "🎲 All-Time Gambling Totals — {member}",
+        "fields": [
+            ("Total Won", ":Runes: {total_won:,}", False),
+            ("Total Lost", ":Runes: {total_lost:,}", False),
+            ("{net_label}", ":Runes: {net:,}", False),
+        ],
+        "color": "gold",
+        "footer": "Runi • Economy"
     },
 
     "give_invalid_amount": {
