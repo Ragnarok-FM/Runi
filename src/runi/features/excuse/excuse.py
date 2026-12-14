@@ -1,10 +1,11 @@
-from datetime import date
+from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
 
+from runi.config import WAR_RESET_TIMEZONE
 from runi.utils import log
 from runi.features.clan_wars.clans import find_member_clan
 from .modal import ExcuseSubmissionModal, excuse_date_bounds
@@ -16,6 +17,10 @@ if TYPE_CHECKING:
 class Excuse(commands.Cog):
 	def __init__(self, bot: "RuniClient"):
 		self.bot = bot
+		self.delete_expired_excuses.start()
+
+	def cog_unload(self):
+		self.delete_expired_excuses.cancel()
 
 	async def _clan_autocomplete(self, interaction: discord.Interaction, current: str) -> list[app_commands.Choice[int]]:
 		guild = interaction.guild
@@ -119,9 +124,29 @@ class Excuse(commands.Cog):
 		member_name = getattr(interaction.user, "display_name", None) or interaction.user.name
 		body = f"**From:** {start.strftime('%d/%m/%Y')}\n**Till:** {end.strftime('%d/%m/%Y')}\n\n**Reason:**\n{reason.strip()}"
 		try:
-			await channel.create_thread(name=member_name, content=body, allowed_mentions=discord.AllowedMentions.none())
+			thread_with_message = await channel.create_thread(name=member_name, content=body, allowed_mentions=discord.AllowedMentions.none())
+
 		except discord.HTTPException as exc:
 			log.error(f"Failed to post excuse for clan '{clan['name']}' to forum {channel.id}: {exc}")
+			embed = self.bot.embed_renderer.render("clan_excused_post_failed", {})
+			await self._send_excuse_followup(interaction, embed)
+			return
+
+		try:
+			await self.bot.db.create_clan_war_excuse(
+				guild_id=guild.id,
+				clan_id=clan["clan_id"],
+				user_id=interaction.user.id,
+				start_date=start.isoformat(),
+				end_date=end.isoformat(),
+				thread_id=thread_with_message.thread.id,
+			)
+		except Exception as exc:
+			log.error(f"Failed to save excuse record for thread {thread_with_message.thread.id}: {exc}")
+			try:
+				await thread_with_message.thread.delete(reason="Failed to persist excuse record")
+			except discord.HTTPException as delete_exc:
+				log.error(f"Failed to remove untracked excuse thread {thread_with_message.thread.id}: {delete_exc}")
 			embed = self.bot.embed_renderer.render("clan_excused_post_failed", {})
 			await self._send_excuse_followup(interaction, embed)
 			return
@@ -131,6 +156,40 @@ class Excuse(commands.Cog):
 			"channel": channel.mention,
 		})
 		await self._send_excuse_followup(interaction, embed)
+
+	@tasks.loop(hours=1)
+	async def delete_expired_excuses(self):
+		today = datetime.now(WAR_RESET_TIMEZONE).date().isoformat()
+		try:
+			excuses = await self.bot.db.get_expired_clan_war_excuses(today)
+		except Exception as exc:
+			log.error(f"Failed to retrieve expired excuse threads: {exc}")
+			return
+
+		for excuse in excuses:
+			guild = self.bot.get_guild(excuse["guild_id"])
+			if guild is None:
+				continue
+
+			try:
+				thread = guild.get_thread(excuse["thread_id"])
+				if thread is None:
+					thread = await self.bot.fetch_channel(excuse["thread_id"])
+				await thread.delete(reason="Excuse period ended")
+			except discord.NotFound:
+				pass
+			except discord.HTTPException as exc:
+				log.error(f"Failed to delete expired excuse thread {excuse['thread_id']}: {exc}")
+				continue
+
+			try:
+				await self.bot.db.delete_clan_war_excuse(excuse["excuse_id"])
+			except Exception as exc:
+				log.error(f"Failed to remove expired excuse record for thread {excuse['thread_id']}: {exc}")
+
+	@delete_expired_excuses.before_loop
+	async def before_delete_expired_excuses(self):
+		await self.bot.wait_until_ready()
 
 	async def _command_error(self, interaction: discord.Interaction, error: Exception):
 		log.error(f"Excuse command error: {error}")

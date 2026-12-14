@@ -28,6 +28,17 @@ class Database:
                     PRIMARY KEY (user_id, guild_id)
                 )
             """)
+            await db.execute("""
+                CREATE TABLE IF NOT EXISTS clan_war_excuses (
+                    excuse_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+                    guild_id        INTEGER NOT NULL,
+                    clan_id         INTEGER NOT NULL,
+                    user_id         INTEGER NOT NULL,
+                    start_date      TEXT    NOT NULL,
+                    end_date        TEXT    NOT NULL,
+                    thread_id       INTEGER NOT NULL
+                )
+            """)
             # Store items catalogue
             await db.execute("""
                 CREATE TABLE IF NOT EXISTS store_items (
@@ -151,6 +162,8 @@ class Database:
             # Clan war tables
             await db.execute("CREATE INDEX IF NOT EXISTS idx_clan_war_resources_clan ON clan_war_resources(clan_id)")
             await db.execute("CREATE INDEX IF NOT EXISTS idx_clan_war_clans_guild ON clan_war_clans(guild_id)")
+            await db.execute("CREATE INDEX IF NOT EXISTS idx_clan_war_excuses_end_date ON clan_war_excuses(end_date)")
+            await db.execute("CREATE INDEX IF NOT EXISTS idx_clan_war_excuses_active ON clan_war_excuses(guild_id, clan_id, start_date, end_date)")
 
             await db.commit()
 
@@ -208,6 +221,56 @@ class Database:
                 (new_xp, new_level, now, user_id, guild_id),
             )
             await db.commit()
+
+    async def create_clan_war_excuse(self, guild_id: int, clan_id: int, user_id: int, start_date: str, end_date: str, thread_id: int) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                """INSERT INTO clan_war_excuses
+                   (guild_id, clan_id, user_id, start_date, end_date, thread_id)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (guild_id, clan_id, user_id, start_date, end_date, thread_id),
+            )
+            await db.commit()
+
+    async def get_expired_clan_war_excuses(self, today: str) -> list[dict]:
+        async with aiosqlite.connect(self.path) as db:
+            async with db.execute(
+                """SELECT excuse_id, guild_id, clan_id, user_id, start_date, end_date, thread_id
+                   FROM clan_war_excuses
+                   WHERE end_date < ?""",
+                (today,),
+            ) as cur:
+                rows = await cur.fetchall()
+        return [
+            {
+                "excuse_id": row[0],
+                "guild_id": row[1],
+                "clan_id": row[2],
+                "user_id": row[3],
+                "start_date": row[4],
+                "end_date": row[5],
+                "thread_id": row[6],
+            }
+            for row in rows
+        ]
+
+    async def delete_clan_war_excuse(self, excuse_id: int) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                "DELETE FROM clan_war_excuses WHERE excuse_id = ?",
+                (excuse_id,),
+            )
+            await db.commit()
+
+    async def get_active_clan_war_excused_user_ids(self, guild_id: int, clan_id: int, on_date: str) -> set[int]:
+        async with aiosqlite.connect(self.path) as db:
+            async with db.execute(
+                """SELECT DISTINCT user_id FROM clan_war_excuses
+                   WHERE guild_id = ? AND clan_id = ? AND start_date <= ? AND end_date >= ?""",
+                (guild_id, clan_id, on_date, on_date),
+            ) as cur:
+                rows = await cur.fetchall()
+        return {row[0] for row in rows}
 
         return {"leveled_up": leveled_up, "new_level": new_level}
 
