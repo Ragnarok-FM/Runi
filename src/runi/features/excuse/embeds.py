@@ -35,6 +35,36 @@ EMBEDS = {
 		"color": "green",
 		"footer": "Runi • Clan Wars"
 	},
+	"clan_excuse_remove_wrong_guild": {
+		"title": "❌ Invalid Excuse Submission",
+		"description": "Select an excuse post from this server.",
+		"color": "red",
+		"footer": "Runi • Clan Wars"
+	},
+	"clan_excuse_not_tracked": {
+		"title": "❌ Excuse Submission Not Found",
+		"description": "The selected thread is not a tracked excuse submission.",
+		"color": "red",
+		"footer": "Runi • Clan Wars"
+	},
+	"clan_excuse_remove_failed": {
+		"title": "❌ Excuse Removal Failed",
+		"description": "The excuse submission could not be removed. Please try again later.",
+		"color": "red",
+		"footer": "Runi • Clan Wars"
+	},
+	"clan_excuse_post_delete_failed": {
+		"title": "⚠️ Excusal Removed, Post Remains",
+		"description": "The excusal was removed, but the forum post could not be deleted. Check the bot's permissions.",
+		"color": "gold",
+		"footer": "Runi • Clan Wars"
+	},
+	"clan_excuse_removed": {
+		"title": "✅ Excuse Submission Removed",
+		"description": "The excuse submission was removed and its excusal ended.",
+		"color": "green",
+		"footer": "Runi • Clan Wars"
+	},
 	"clan_excused_forum_required": {
 		"title": "❌ Forum Channel Required",
 		"description": "Please select a Forum channel for clan excuse posts.",

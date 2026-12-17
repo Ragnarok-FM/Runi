@@ -264,6 +264,15 @@ class Database:
             for row in rows
         ]
 
+    async def get_clan_war_excuse_id(self, guild_id: int, thread_id: int) -> int | None:
+        async with aiosqlite.connect(self.path) as db:
+            async with db.execute(
+                "SELECT excuse_id FROM clan_war_excuses WHERE guild_id = ? AND thread_id = ?",
+                (guild_id, thread_id),
+            ) as cur:
+                row = await cur.fetchone()
+        return row[0] if row else None
+
     async def delete_clan_war_excuse(self, excuse_id: int) -> None:
         async with aiosqlite.connect(self.path) as db:
             await db.execute(

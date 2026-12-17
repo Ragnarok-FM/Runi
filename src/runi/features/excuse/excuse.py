@@ -61,6 +61,53 @@ class Excuse(commands.Cog):
 		})
 		await interaction.response.send_message(embed=embed, ephemeral=True, delete_after=5)
 
+	@app_commands.command(name="removeexcuse", description="[Admin] Remove an excuse submission and end its excusal.")
+	@app_commands.guild_only()
+	@app_commands.default_permissions(administrator=True)
+	@app_commands.describe(thread="The forum post thread for the excuse to remove.")
+	async def removeexcuse(self, interaction: discord.Interaction, thread: discord.Thread):
+		guild = interaction.guild
+		assert guild is not None
+
+		if thread.guild.id != guild.id:
+			embed = self.bot.embed_renderer.render("clan_excuse_remove_wrong_guild", {})
+			await interaction.response.send_message(embed=embed, ephemeral=True)
+			return
+
+		try:
+			excuse_id = await self.bot.db.get_clan_war_excuse_id(guild.id, thread.id)
+		except Exception as exc:
+			log.error(f"Failed to retrieve excuse record for thread {thread.id}: {exc}")
+			embed = self.bot.embed_renderer.render("clan_excuse_remove_failed", {})
+			await interaction.response.send_message(embed=embed, ephemeral=True)
+			return
+
+		if excuse_id is None:
+			embed = self.bot.embed_renderer.render("clan_excuse_not_tracked", {})
+			await interaction.response.send_message(embed=embed, ephemeral=True)
+			return
+
+		try:
+			await self.bot.db.delete_clan_war_excuse(excuse_id)
+		except Exception as exc:
+			log.error(f"Failed to remove excuse record for thread {thread.id}: {exc}")
+			embed = self.bot.embed_renderer.render("clan_excuse_remove_failed", {})
+			await interaction.response.send_message(embed=embed, ephemeral=True)
+			return
+
+		try:
+			await thread.delete(reason=f"Excuse submission removed by {interaction.user}")
+		except discord.NotFound:
+			pass
+		except discord.HTTPException as exc:
+			log.error(f"Failed to delete removed excuse thread {thread.id}: {exc}")
+			embed = self.bot.embed_renderer.render("clan_excuse_post_delete_failed", {})
+			await interaction.response.send_message(embed=embed, ephemeral=True)
+			return
+
+		embed = self.bot.embed_renderer.render("clan_excuse_removed", {})
+		await interaction.response.send_message(embed=embed, ephemeral=True)
+
 	@app_commands.command(name="excuse", description="Start an excuse submission for your clan.")
 	@app_commands.guild_only()
 	async def excuse(self, interaction: discord.Interaction):
